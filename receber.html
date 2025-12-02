@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Receber Orçamentos</title>
+</head>
+<body>
+    <!-- Usando type="module" para ES6 imports -->
+    <script type="module">
+        import { salvarEObterOrcamentos } from './api.js'
+        import { dbManager } from './database.js'
+
+        async function processarOrcamento(dados) {
+            try {
+                console.log('[v0] Orçamento recebido:', dados);
+                
+                if (!dados.nome || !dados.email || !dados.telefone || !dados.mensagem) {
+                    throw new Error('Dados inválidos');
+                }
+
+                const resultado = await salvarEObterOrcamentos.salvar({
+                    nome: dados.nome,
+                    email: dados.email,
+                    telefone: dados.telefone,
+                    mensagem: dados.mensagem,
+                    respondido: false,
+                    data: new Date().toISOString()
+                });
+
+                console.log('[v0] Orçamento salvo com sucesso:', resultado);
+
+                return {
+                    sucesso: true,
+                    mensagem: 'Orçamento recebido com sucesso!',
+                    id: resultado
+                };
+            } catch (erro) {
+                console.error('[v0] Erro ao processar orçamento:', erro);
+                return {
+                    sucesso: false,
+                    mensagem: 'Erro ao processar orçamento: ' + erro.message
+                };
+            }
+        }
+
+        window.addEventListener('message', async (event) => {
+            console.log('[v0] Mensagem recebida:', event.origin);
+            
+            const dados = event.data;
+            const resultado = await processarOrcamento(dados);
+            
+            event.source.postMessage(resultado, event.origin);
+        });
+
+        document.addEventListener('DOMContentLoaded', async () => {
+            const params = new URLSearchParams(window.location.search);
+            
+            if (params.has('nome') && params.has('email')) {
+                const dados = {
+                    nome: params.get('nome'),
+                    email: params.get('email'),
+                    telefone: params.get('telefone') || '',
+                    mensagem: params.get('mensagem') || ''
+                };
+
+                const resultado = await processarOrcamento(dados);
+                document.body.innerHTML = `<pre>${JSON.stringify(resultado, null, 2)}</pre>`;
+            }
+        });
+
+        console.log('[v0] Página receber.html pronta para receber orçamentos');
+    </script>
+</body>
+</html>

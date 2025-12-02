@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Painel de Orçamentos</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body class="painel-page">
+    <div class="sidebar">
+        <div class="sidebar-header">
+            <h2>📊 Orçamentos</h2>
+            <p class="user-info" id="userInfo"></p>
+        </div>
+
+        <div class="sidebar-menu">
+            <button class="menu-item active" data-tab="todos">
+                📋 Todos
+            </button>
+            <button class="menu-item" data-tab="pendentes">
+                ⏳ Pendentes
+            </button>
+            <button class="menu-item" data-tab="respondidos">
+                ✅ Respondidos
+            </button>
+        </div>
+
+        <button id="logoutBtn" class="btn btn-secondary btn-full" style="margin-top: auto;">
+            Sair
+        </button>
+    </div>
+
+    <div class="main-content">
+        <div class="content-header">
+            <h1 id="pageTitle">Todos os Orçamentos</h1>
+            <div class="header-stats">
+                <div class="stat-card">
+                    <span class="stat-label">Total</span>
+                    <span class="stat-value" id="totalCount">0</span>
+                </div>
+                <div class="stat-card">
+                    <span class="stat-label">Pendentes</span>
+                    <span class="stat-value" id="pendentesCount">0</span>
+                </div>
+                <div class="stat-card">
+                    <span class="stat-label">Respondidos</span>
+                    <span class="stat-value" id="respondidosCount">0</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="content-body">
+            <div id="loadingSpinner" class="loading-spinner" style="display: none;">
+                <div class="spinner"></div>
+                <p>Carregando orçamentos...</p>
+            </div>
+
+            <table id="orcamentosTable" class="orcamentos-table">
+                <thead>
+                    <tr>
+                        <th>Cliente</th>
+                        <th>E-mail</th>
+                        <th>Telefone</th>
+                        <th>Mensagem</th>
+                        <th>Data</th>
+                        <th>Status</th>
+                        <th>Ações</th>
+                    </tr>
+                </thead>
+                <tbody id="tableBody">
+                    <tr class="empty-state">
+                        <td colspan="7">
+                            <p>Nenhum orçamento ainda</p>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Modal para visualizar detalhes -->
+    <div id="detalhesModal" class="modal" style="display: none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>Detalhes do Orçamento</h2>
+                <button class="modal-close">&times;</button>
+            </div>
+            <div class="modal-body" id="detalhesBody">
+                <!-- Preenchido dinamicamente -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Usando type="module" para ES6 imports -->
+    <script type="module">
+        import { salvarEObterOrcamentos } from './api.js'
+        import { dbManager } from './database.js'
+
+        // Verificar autenticação
+        function verificarAutenticacao() {
+            if (localStorage.getItem('isLoggedIn') !== 'true') {
+                window.location.href = 'index.html';
+                return;
+            }
+        }
+
+        // Logout
+        document.getElementById('logoutBtn').addEventListener('click', () => {
+            localStorage.removeItem('isLoggedIn');
+            localStorage.removeItem('userEmail');
+            localStorage.removeItem('loginTime');
+            window.location.href = 'index.html';
+        });
+
+        // Mostrar informações do usuário
+        function mostrarUsuario() {
+            const email = localStorage.getItem('userEmail');
+            document.getElementById('userInfo').textContent = email;
+        }
+
+        // Variável para armazenar dados atuais
+        let orcamentosAtuais = [];
+
+        // Carregar orçamentos
+        async function carregarOrcamentos(filtro = 'todos') {
+            const spinner = document.getElementById('loadingSpinner');
+            spinner.style.display = 'flex';
+
+            try {
+                if (!dbManager.db) {
+                    await dbManager.init();
+                }
+
+                const dados = await salvarEObterOrcamentos.listar();
+
+                let filtrados = dados;
+                if (filtro === 'pendentes') {
+                    filtrados = dados.filter(o => !o.respondido);
+                } else if (filtro === 'respondidos') {
+                    filtrados = dados.filter(o => o.respondido);
+                }
+
+                orcamentosAtuais = filtrados;
+
+                const total = dados.length;
+                const pendentes = dados.filter(o => !o.respondido).length;
+                const respondidos = dados.filter(o => o.respondido).length;
+
+                document.getElementById('totalCount').textContent = total;
+                document.getElementById('pendentesCount').textContent = pendentes;
+                document.getElementById('respondidosCount').textContent = respondidos;
+
+                renderizarTabela(filtrados);
+
+            } catch (erro) {
+                console.error('Erro ao carregar orçamentos:', erro);
+                document.getElementById('tableBody').innerHTML = `
+                    <tr class="empty-state">
+                        <td colspan="7">
+                            <p>Erro ao carregar dados. Por favor, recarregue a página.</p>
+                        </td>
+                    </tr>
+                `;
+            } finally {
+                spinner.style.display = 'none';
+            }
+        }
+
+        // Renderizar tabela
+        function renderizarTabela(dados) {
+            const tbody = document.getElementById('tableBody');
+
+            if (dados.length === 0) {
+                tbody.innerHTML = '<tr class="empty-state"><td colspan="7"><p>Nenhum orçamento neste filtro</p></td></tr>';
+                return;
+            }
+
+            tbody.innerHTML = dados.map(orcamento => `
+                <tr>
+                    <td class="cliente-name">${orcamento.nome}</td>
+                    <td>${orcamento.email}</td>
+                    <td>${orcamento.telefone}</td>
+                    <td class="mensagem-preview">${orcamento.mensagem.substring(0, 50)}...</td>
+                    <td>${formatarData(orcamento.data)}</td>
+                    <td>
+                        <span class="status-badge ${orcamento.respondido ? 'respondido' : 'pendente'}">
+                            ${orcamento.respondido ? '✅ Respondido' : '⏳ Pendente'}
+                        </span>
+                    </td>
+                    <td class="acoes">
+                        <button class="btn btn-small btn-info" onclick="window.verDetalhes(${orcamento.id})">
+                            Ver
+                        </button>
+                        <button class="btn btn-small btn-success" onclick="window.marcarRespondido(${orcamento.id})" ${orcamento.respondido ? 'disabled' : ''}>
+                            ✓ Responder
+                        </button>
+                        <button class="btn btn-small btn-danger" onclick="window.deletarOrcamento(${orcamento.id})">
+                            🗑️ Deletar
+                        </button>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        // Ver detalhes
+        window.verDetalhes = function(id) {
+            const orcamento = orcamentosAtuais.find(o => o.id === id);
+            if (!orcamento) return;
+
+            const modal = document.getElementById('detalhesModal');
+            const body = document.getElementById('detalhesBody');
+
+            body.innerHTML = `
+                <div class="detalhes-grid">
+                    <div class="detalhe-item">
+                        <label>Nome do Cliente:</label>
+                        <p>${orcamento.nome}</p>
+                    </div>
+                    <div class="detalhe-item">
+                        <label>E-mail:</label>
+                        <p>${orcamento.email}</p>
+                    </div>
+                    <div class="detalhe-item">
+                        <label>Telefone:</label>
+                        <p>${orcamento.telefone}</p>
+                    </div>
+                    <div class="detalhe-item">
+                        <label>Data do Envio:</label>
+                        <p>${formatarDataCompleta(orcamento.data)}</p>
+                    </div>
+                    <div class="detalhe-item full-width">
+                        <label>Mensagem:</label>
+                        <p>${orcamento.mensagem}</p>
+                    </div>
+                    <div class="detalhe-item full-width">
+                        <label>Status:</label>
+                        <p>
+                            <span class="status-badge ${orcamento.respondido ? 'respondido' : 'pendente'}">
+                                ${orcamento.respondido ? '✅ Respondido' : '⏳ Pendente'}
+                            </span>
+                        </p>
+                    </div>
+                </div>
+            `;
+
+            modal.style.display = 'block';
+        };
+
+        // Marcar como respondido
+        window.marcarRespondido = async function(id) {
+            if (confirm('Marcar como respondido?')) {
+                try {
+                    await salvarEObterOrcamentos.marcarRespondido(id);
+                    carregarOrcamentos('todos');
+                } catch (erro) {
+                    alert('Erro ao atualizar!');
+                }
+            }
+        };
+
+        // Deletar orçamento
+        window.deletarOrcamento = async function(id) {
+            if (confirm('Tem certeza que deseja deletar este orçamento?')) {
+                try {
+                    await salvarEObterOrcamentos.excluir(id);
+                    carregarOrcamentos('todos');
+                } catch (erro) {
+                    alert('Erro ao deletar!');
+                }
+            }
+        };
+
+        // Formatar data
+        function formatarData(data) {
+            return new Date(data).toLocaleDateString('pt-BR', {
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit'
+            });
+        }
+
+        function formatarDataCompleta(data) {
+            return new Date(data).toLocaleDateString('pt-BR', {
+                year: 'numeric',
+                month: 'long',
+                day: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit'
+            });
+        }
+
+        // Abas
+        document.querySelectorAll('.menu-item').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.menu-item').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+
+                const tab = btn.dataset.tab;
+                const titles = {
+                    'todos': 'Todos os Orçamentos',
+                    'pendentes': 'Orçamentos Pendentes',
+                    'respondidos': 'Orçamentos Respondidos'
+                };
+                document.getElementById('pageTitle').textContent = titles[tab];
+
+                carregarOrcamentos(tab);
+            });
+        });
+
+        // Modal close
+        document.querySelector('.modal-close').addEventListener('click', () => {
+            document.getElementById('detalhesModal').style.display = 'none';
+        });
+
+        window.addEventListener('click', (e) => {
+            const modal = document.getElementById('detalhesModal');
+            if (e.target === modal) {
+                modal.style.display = 'none';
+            }
+        });
+
+        // Inicializar
+        verificarAutenticacao();
+        mostrarUsuario();
+        carregarOrcamentos('todos');
+
+        // Atualizar a cada 5 segundos
+        setInterval(() => {
+            const tab = document.querySelector('.menu-item.active').dataset.tab;
+            carregarOrcamentos(tab);
+        }, 5000);
+    </script>
+</body>
+</html>
